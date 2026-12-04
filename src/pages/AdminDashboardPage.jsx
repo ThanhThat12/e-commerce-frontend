@@ -9,8 +9,11 @@ import {
   Upload,
   Trash2,
 } from 'lucide-react';
-import { api, formatVnd, formatDateTime } from '../api/client.js';
+import { api, formatVnd, formatDateTime, mediaUrl } from '../api/client.js';
 import { useToast } from '../context/ToastContext.jsx';
+
+/** Must match spring.servlet.multipart.max-file-size on the backend. */
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 const TABS = [
   { id: 'analytics', label: 'Thống kê', icon: BarChart3 },
@@ -36,6 +39,7 @@ export default function AdminDashboardPage() {
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [uploading, setUploading] = useState(false);
 
   // Forms
   const [catForm, setCatForm] = useState({ slug: '', name: '', description: '' });
@@ -129,15 +133,28 @@ export default function AdminDashboardPage() {
 
   const handleUploadImage = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // allow choosing the same file again after an error
     if (!file) return;
+    // Quick checks to save a round trip; the backend still verifies the real type (magic bytes).
+    if (!file.type.startsWith('image/')) {
+      pushToast('Chỉ chấp nhận file ảnh (JPEG, PNG, WEBP, GIF)', 'error');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      pushToast('Ảnh vượt quá 5MB', 'error');
+      return;
+    }
     const fd = new FormData();
     fd.append('file', file);
+    setUploading(true);
     try {
       const media = await api.post('/api/media/upload', fd);
       setProdForm((prev) => ({ ...prev, imageUrl: media.url }));
       pushToast('Upload ảnh thành công');
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -413,12 +430,33 @@ export default function AdminDashboardPage() {
                   value={prodForm.stockQuantity}
                   onChange={(e) => setProdForm({ ...prodForm, stockQuantity: e.target.value })}
                 />
-                <label className="btn-secondary cursor-pointer">
-                  <Upload className="h-4 w-4" /> Upload ảnh
-                  <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" />
+                <label className={`btn-secondary ${uploading ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
+                  <Upload className="h-4 w-4" /> {uploading ? 'Đang upload...' : 'Upload ảnh (tối đa 5MB)'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleUploadImage}
+                    disabled={uploading}
+                    className="hidden"
+                  />
                 </label>
               </div>
-              {prodForm.imageUrl && <p className="text-xs text-emerald-600">Ảnh đã upload: {prodForm.imageUrl}</p>}
+              {prodForm.imageUrl && (
+                <div className="flex items-center gap-3">
+                  <img
+                    src={mediaUrl(prodForm.imageUrl)}
+                    alt="Ảnh sản phẩm"
+                    className="h-16 w-16 rounded-lg border border-slate-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProdForm((prev) => ({ ...prev, imageUrl: '' }))}
+                    className="text-xs text-slate-500 hover:underline"
+                  >
+                    Bỏ ảnh
+                  </button>
+                </div>
+              )}
               <input
                 className="input-field"
                 placeholder="Mô tả sản phẩm"

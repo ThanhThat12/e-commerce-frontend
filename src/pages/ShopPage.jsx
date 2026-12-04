@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Search, ShoppingCart, Heart, Star, Zap, X, MessageSquare } from 'lucide-react';
-import { api, formatVnd, formatDateTime } from '../api/client.js';
+import { api, formatVnd, formatDateTime, mediaUrl } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 
@@ -254,7 +254,7 @@ export default function ShopPage() {
                 <div>
                   <div className="mb-3 flex h-44 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
                     {p.imageUrls?.[0] ? (
-                      <img src={p.imageUrls[0]} alt={p.name} className="h-full w-full object-cover" />
+                      <img src={mediaUrl(p.imageUrls[0])} alt={p.name} className="h-full w-full object-cover" />
                     ) : (
                       <span className="text-xs font-medium text-slate-400">SKU: {p.sku}</span>
                     )}
