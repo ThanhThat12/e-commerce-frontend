@@ -315,7 +315,7 @@ export default function AdminDashboardPage() {
               </p>
             </div>
             <div className="card">
-              <p className="text-xs text-slate-500">Đơn hợp lệ</p>
+              <p className="text-xs text-slate-500">Đơn đã thu tiền</p>
               <p className="mt-1 text-2xl font-bold text-emerald-600">
                 {revenueReport?.metrics?.completedOrActiveOrders ?? 0}
               </p>
@@ -336,7 +336,7 @@ export default function AdminDashboardPage() {
 
             <div className="card space-y-2">
               <h2 className="font-bold text-slate-900">Top sản phẩm bán chạy</h2>
-              <p className="text-xs text-slate-400">Chỉ tính đơn đã thanh toán, đang giao hoặc đã giao.</p>
+              <p className="text-xs text-slate-400">Chỉ tính đơn đã thu tiền: VNPay/MoMo đã thanh toán, COD đã giao.</p>
               {topProducts.length === 0 ? (
                 <p className="text-xs text-slate-500">Chưa có dữ liệu bán hàng.</p>
               ) : (
