@@ -9,8 +9,11 @@ import {
   Upload,
   Trash2,
 } from 'lucide-react';
-import { api, formatVnd, formatDateTime } from '../api/client.js';
+import { api, formatVnd, formatDateTime, mediaUrl } from '../api/client.js';
 import { useToast } from '../context/ToastContext.jsx';
+
+/** Must match spring.servlet.multipart.max-file-size on the backend. */
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 const TABS = [
   { id: 'analytics', label: 'Thống kê', icon: BarChart3 },
@@ -36,6 +39,7 @@ export default function AdminDashboardPage() {
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [uploading, setUploading] = useState(false);
 
   // Forms
   const [catForm, setCatForm] = useState({ slug: '', name: '', description: '' });
@@ -129,15 +133,28 @@ export default function AdminDashboardPage() {
 
   const handleUploadImage = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // allow choosing the same file again after an error
     if (!file) return;
+    // Quick checks to save a round trip; the backend still verifies the real type (magic bytes).
+    if (!file.type.startsWith('image/')) {
+      pushToast('Chỉ chấp nhận file ảnh (JPEG, PNG, WEBP, GIF)', 'error');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      pushToast('Ảnh vượt quá 5MB', 'error');
+      return;
+    }
     const fd = new FormData();
     fd.append('file', file);
+    setUploading(true);
     try {
       const media = await api.post('/api/media/upload', fd);
       setProdForm((prev) => ({ ...prev, imageUrl: media.url }));
       pushToast('Upload ảnh thành công');
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -298,7 +315,7 @@ export default function AdminDashboardPage() {
               </p>
             </div>
             <div className="card">
-              <p className="text-xs text-slate-500">Đơn hợp lệ</p>
+              <p className="text-xs text-slate-500">Đơn đã thu tiền</p>
               <p className="mt-1 text-2xl font-bold text-emerald-600">
                 {revenueReport?.metrics?.completedOrActiveOrders ?? 0}
               </p>
@@ -314,17 +331,12 @@ export default function AdminDashboardPage() {
           <div className="grid gap-6 md:grid-cols-2">
             <div className="card space-y-2">
               <h2 className="font-bold text-slate-900">Phân bổ trạng thái đơn hàng</h2>
-              {statusReport?.metrics &&
-                Object.entries(statusReport.metrics).map(([k, v]) => (
-                  <div key={k} className="flex justify-between border-b border-slate-100 py-1.5 text-sm">
-                    <span className="font-medium text-slate-600">{k}</span>
-                    <span className="font-bold text-slate-900">{v}</span>
-                  </div>
-                ))}
+              <StatusBreakdown metrics={statusReport?.metrics} />
             </div>
 
             <div className="card space-y-2">
               <h2 className="font-bold text-slate-900">Top sản phẩm bán chạy</h2>
+              <p className="text-xs text-slate-400">Chỉ tính đơn đã thu tiền: VNPay/MoMo đã thanh toán, COD đã giao.</p>
               {topProducts.length === 0 ? (
                 <p className="text-xs text-slate-500">Chưa có dữ liệu bán hàng.</p>
               ) : (
@@ -418,12 +430,33 @@ export default function AdminDashboardPage() {
                   value={prodForm.stockQuantity}
                   onChange={(e) => setProdForm({ ...prodForm, stockQuantity: e.target.value })}
                 />
-                <label className="btn-secondary cursor-pointer">
-                  <Upload className="h-4 w-4" /> Upload ảnh
-                  <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" />
+                <label className={`btn-secondary ${uploading ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
+                  <Upload className="h-4 w-4" /> {uploading ? 'Đang upload...' : 'Upload ảnh (tối đa 5MB)'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleUploadImage}
+                    disabled={uploading}
+                    className="hidden"
+                  />
                 </label>
               </div>
-              {prodForm.imageUrl && <p className="text-xs text-emerald-600">Ảnh đã upload: {prodForm.imageUrl}</p>}
+              {prodForm.imageUrl && (
+                <div className="flex items-center gap-3">
+                  <img
+                    src={mediaUrl(prodForm.imageUrl)}
+                    alt="Ảnh sản phẩm"
+                    className="h-16 w-16 rounded-lg border border-slate-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProdForm((prev) => ({ ...prev, imageUrl: '' }))}
+                    className="text-xs text-slate-500 hover:underline"
+                  >
+                    Bỏ ảnh
+                  </button>
+                </div>
+              )}
               <input
                 className="input-field"
                 placeholder="Mô tả sản phẩm"
@@ -801,6 +834,34 @@ export default function AdminDashboardPage() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Order count per status as horizontal bars; TOTAL is shown as the footer, not as a status. */
+function StatusBreakdown({ metrics }) {
+  if (!metrics) return <p className="text-xs text-slate-500">Đang tải...</p>;
+  const { TOTAL: total = 0, ...byStatus } = metrics;
+  return (
+    <div className="space-y-2">
+      {Object.entries(byStatus).map(([status, count]) => (
+        <div key={status} className="text-sm">
+          <div className="flex justify-between">
+            <span className="font-medium text-slate-600">{status}</span>
+            <span className="font-bold text-slate-900">{count}</span>
+          </div>
+          <div className="mt-1 h-1.5 rounded-full bg-slate-100">
+            <div
+              className="h-1.5 rounded-full bg-brand-500"
+              style={{ width: `${total ? (count / total) * 100 : 0}%` }}
+            />
+          </div>
+        </div>
+      ))}
+      <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold">
+        <span>Tổng</span>
+        <span>{total}</span>
+      </div>
     </div>
   );
 }

@@ -13,10 +13,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { useNotifications } from '../context/NotificationContext.jsx';
 
 export default function Navbar() {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const { pushToast } = useToast();
+  const { unreadCount } = useNotifications();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -57,6 +59,11 @@ export default function Navbar() {
               </NavLink>
               <NavLink to="/notifications" className={navClass}>
                 <Bell className="h-4 w-4" /> Thông báo
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-red-500 px-1.5 text-[10px] font-bold leading-4 text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
               </NavLink>
               <NavLink to="/profile" className={navClass}>
                 <User className="h-4 w-4" /> Hồ sơ
