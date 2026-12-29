@@ -338,7 +338,7 @@ export default function CartCheckoutPage() {
               })}
               <div className="flex items-baseline justify-between pt-3">
                 <span className="font-semibold">Tổng thanh toán</span>
-                <span className="num text-2xl font-extrabold tracking-tight">{formatVnd(cart.finalTotal)}</span>
+                <span className="num font-display text-[28px] font-extrabold tracking-[-0.03em]">{formatVnd(cart.finalTotal)}</span>
               </div>
             </div>
           )}

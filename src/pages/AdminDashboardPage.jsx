@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Package, Tag, Truck, Users, FileText, Upload, X } from 'lucide-react';
 import { api, formatVnd, formatDateTime, mediaUrl } from '../api/client.js';
@@ -252,25 +252,7 @@ export default function AdminDashboardPage() {
     <div>
       <h1 className="page-title">Quản trị</h1>
 
-      <div role="tablist" aria-label="Khu vực quản trị" className="-mx-4 mb-7 mt-5 flex gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(t.id)}
-              className={`-mb-px inline-flex min-h-[44px] shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold transition-colors ${
-                active ? 'border-cobalt-500 text-cobalt-600' : 'border-transparent text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" /> {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabBar tab={tab} setTab={setTab} />
 
       <div role="tabpanel" aria-busy={loadingTab}>
         {tab === 'analytics' && (
@@ -730,7 +712,7 @@ function Analytics({ revenue, status, top, loading }) {
       <section className="card grid gap-6 p-6 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)] md:items-end">
         <div>
           <p className="text-sm font-medium text-ink-muted">Doanh thu đã thu</p>
-          <p className="num mt-1 text-[40px] font-extrabold leading-none tracking-[-0.03em] sm:text-[48px]">{formatVnd(revenue?.totalRevenue)}</p>
+          <p className="num mt-1 font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] sm:text-[48px]">{formatVnd(revenue?.totalRevenue)}</p>
           <p className="mt-2 max-w-[40ch] text-[13px] text-ink-muted">
             Tính đơn đã thu tiền: VNPay, MoMo từ khi thanh toán; COD khi đã giao.
           </p>
@@ -802,7 +784,66 @@ function Stat({ label, value }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3 py-3 sm:block sm:px-3 sm:py-0 sm:first:pl-0 sm:last:pr-0">
       <dt className="text-[13px] text-ink-muted">{label}</dt>
-      <dd className="num text-xl font-bold tracking-tight sm:mt-1 sm:text-2xl">{value}</dd>
+      <dd className="num font-display text-xl font-bold tracking-tight sm:mt-1 sm:text-2xl">{value}</dd>
+    </div>
+  );
+}
+
+/** Tabs with an underline that slides to the active tab (transform only, no layout work). */
+function TabBar({ tab, setTab }) {
+  const listRef = useRef(null);
+  const [bar, setBar] = useState(null);
+  const [animate, setAnimate] = useState(false);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    const measure = () => {
+      const el = list.querySelector('[aria-selected="true"]');
+      if (el) setBar({ x: el.offsetLeft, w: el.offsetWidth });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(list);
+    const t = requestAnimationFrame(() => setAnimate(true));
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(t);
+    };
+  }, [tab]);
+  return (
+    <div
+      ref={listRef}
+      role="tablist"
+      aria-label="Khu vực quản trị"
+      className="relative -mx-4 mb-7 mt-5 flex gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"
+    >
+      {TABS.map((t) => {
+        const Icon = t.icon;
+        const active = tab === t.id;
+        return (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={active}
+            onClick={() => setTab(t.id)}
+            className={`inline-flex min-h-[46px] shrink-0 items-center gap-1.5 px-3 text-sm font-semibold transition-colors duration-150 ${
+              active ? 'text-ink' : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Icon className={`h-4 w-4 transition-colors duration-150 ${active ? 'text-cobalt-500' : ''}`} aria-hidden="true" /> {t.label}
+          </button>
+        );
+      })}
+      {bar && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0 left-0 h-[3px] w-px origin-left bg-cobalt-500"
+          style={{
+            transform: `translateX(${bar.x}px) scaleX(${bar.w})`,
+            transition: animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform 260ms var(--ease-in-out)' : 'none',
+          }}
+        />
+      )}
     </div>
   );
 }

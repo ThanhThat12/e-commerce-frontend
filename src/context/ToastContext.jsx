@@ -6,7 +6,11 @@ const ToastContext = createContext(null);
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
-  const removeToast = useCallback((id) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
+  // Mark as leaving first so the exit transition can play, then unmount.
+  const removeToast = useCallback((id) => {
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 200);
+  }, []);
 
   const pushToast = useCallback(
     (message, type = 'success') => {
@@ -28,8 +32,9 @@ export function ToastProvider({ children }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`flex w-full items-start gap-3 rounded-[12px] px-4 py-3 text-sm font-medium text-white sm:w-[360px] ${
-              t.type === 'error' ? 'bg-tag-600' : 'bg-ink'
+            data-leaving={t.leaving || undefined}
+            className={`toast flex w-full items-start gap-3 rounded-[16px] px-4 py-3.5 text-sm font-medium text-white shadow-xl shadow-night/25 sm:w-[360px] ${
+              t.type === 'error' ? 'bg-tag-600' : 'bg-night'
             }`}
           >
             {t.type === 'error' ? (

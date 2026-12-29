@@ -128,12 +128,12 @@ export default function OrdersPage() {
         </EmptyState>
       ) : (
         <ul className="space-y-4">
-          {orders.map((order) => {
+          {orders.map((order, oi) => {
             const d = details[order.id] || {};
             const canPay = order.status === 'PENDING';
             const canCancel = order.status === 'PENDING' || order.status === 'PAID';
             return (
-              <li key={order.id} className="card p-0">
+              <li key={order.id} className="card rise p-0" style={{ '--d': `${Math.min(oi, 6) * 45}ms` }}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                   <div className="min-w-0">
                     <span className="font-bold" title={order.id}>

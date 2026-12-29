@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, ShoppingCart, Heart, Star, Zap, MessageSquare, SlidersHorizontal, PackageSearch } from 'lucide-react';
+import { Search, Heart, Star, Zap, MessageSquare, SlidersHorizontal, PackageSearch, Plus, Check } from 'lucide-react';
 import { api, formatVnd, formatDateTime } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { EmptyState, Field, Loading, Modal, ProductImage } from '../components/ui.jsx';
+import { EmptyState, Field, Modal, ProductImage, Skeleton } from '../components/ui.jsx';
 
 const LOW_STOCK = 5;
 
@@ -18,6 +18,8 @@ export default function ShopPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [addedId, setAddedId] = useState(null);
+  const [gridKey, setGridKey] = useState(0);
 
   // Search / Specification filters
   const [keyword, setKeyword] = useState('');
@@ -47,16 +49,18 @@ export default function ShopPage() {
     });
   }, []);
 
-  const fetchProducts = async (targetPage = page) => {
+  // `over` lets a caller search with a value it just set, before React has re-rendered with it.
+  const fetchProducts = async (targetPage = page, over = {}) => {
+    const f = { keyword, categoryId, minPrice, maxPrice, minRating, inStockOnly, ...over };
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (keyword.trim()) params.set('keyword', keyword.trim());
-      if (categoryId) params.set('categoryId', categoryId);
-      if (minPrice) params.set('minPrice', minPrice);
-      if (maxPrice) params.set('maxPrice', maxPrice);
-      if (minRating) params.set('minRating', minRating);
-      if (inStockOnly) params.set('inStockOnly', 'true');
+      if (f.keyword.trim()) params.set('keyword', f.keyword.trim());
+      if (f.categoryId) params.set('categoryId', f.categoryId);
+      if (f.minPrice) params.set('minPrice', f.minPrice);
+      if (f.maxPrice) params.set('maxPrice', f.maxPrice);
+      if (f.minRating) params.set('minRating', f.minRating);
+      if (f.inStockOnly) params.set('inStockOnly', 'true');
       params.set('sortBy', sortBy);
       params.set('sortDirection', sortDirection);
       params.set('page', String(targetPage));
@@ -64,6 +68,7 @@ export default function ShopPage() {
 
       const data = await api.get(`/api/search/products?${params.toString()}`);
       setPagedProducts(data || { content: [], page: 0, totalPages: 0, totalElements: 0 });
+      setGridKey((k) => k + 1);
     } catch (err) {
       pushToast(err.message, 'error');
     } finally {
@@ -103,6 +108,8 @@ export default function ShopPage() {
     try {
       await api.post(`/api/carts/${user.id}/items`, { productId, quantity: 1 });
       pushToast('Đã thêm vào giỏ hàng');
+      setAddedId(productId);
+      setTimeout(() => setAddedId((cur) => (cur === productId ? null : cur)), 1600);
     } catch (err) {
       pushToast(err.message, 'error');
     } finally {
@@ -113,13 +120,15 @@ export default function ShopPage() {
   const handleAddWishlist = async (productId) => {
     if (!isAuthenticated) {
       pushToast('Đăng nhập để lưu sản phẩm yêu thích', 'error');
-      return;
+      return false;
     }
     try {
       await api.post(`/api/wishlists/me/products/${productId}`, {});
       pushToast('Đã lưu vào yêu thích');
+      return true;
     } catch (err) {
       pushToast(err.message, 'error');
+      return false;
     }
   };
 
@@ -158,15 +167,110 @@ export default function ShopPage() {
 
   const products = pagedProducts.content;
   const saleByProduct = Object.fromEntries(flashSales.map((s) => [s.productId, s]));
+  const pickCategory = (id) => {
+    setCategoryId(id);
+    setPage(0);
+    fetchProducts(0, { categoryId: id });
+  };
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <Hero
+        total={pagedProducts.totalElements}
+        loaded={!loading || pagedProducts.totalElements > 0}
+        sales={flashSales}
+        categories={categories}
+        categoryId={categoryId}
+        onCategory={pickCategory}
+      >
+        <form onSubmit={handleSearchSubmit} role="search">
+          <div className="flex gap-2 rounded-[18px] bg-white p-1.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.5)]">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input
+                type="search"
+                name="keyword"
+                aria-label="Tìm sản phẩm"
+                autoComplete="off"
+                className="h-12 w-full rounded-[12px] border-0 bg-transparent pl-10 pr-2 text-base text-ink placeholder:text-ink-muted/80 focus:outline-none focus:ring-0"
+                placeholder="Tìm sản phẩm…"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              aria-controls="shop-filters"
+              className={`btn h-12 px-3.5 ${showFilters ? 'bg-cobalt-50 text-cobalt-600' : 'text-ink-soft hover:bg-ground'}`}
+            >
+              <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+              <span className="hidden sm:inline">Bộ lọc</span>
+            </button>
+            <button type="submit" className="btn-primary h-12 rounded-[12px] px-5">
+              Tìm
+            </button>
+          </div>
+
+          {showFilters && (
+            <div id="shop-filters" className="rise mt-2 grid grid-cols-2 gap-3 rounded-[18px] bg-white p-4 text-ink md:grid-cols-4">
+              <Field label="Danh mục" className="col-span-2 md:col-span-1">
+                <select className="input-field" name="category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                  <option value="">Tất cả</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Giá từ (₫)">
+                <input type="number" inputMode="numeric" min="0" name="minPrice" className="input-field num" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+              </Field>
+              <Field label="Giá đến (₫)">
+                <input type="number" inputMode="numeric" min="0" name="maxPrice" className="input-field num" placeholder="1000000" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+              </Field>
+              <Field label="Đánh giá" className="col-span-2 md:col-span-1">
+                <select className="input-field" name="minRating" value={minRating} onChange={(e) => setMinRating(e.target.value)}>
+                  <option value="">Tất cả</option>
+                  <option value="4">Từ 4 sao</option>
+                  <option value="3">Từ 3 sao</option>
+                </select>
+              </Field>
+              <div className="col-span-2 flex flex-wrap items-center justify-between gap-3 md:col-span-4">
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-ink-soft">
+                  <input
+                    type="checkbox"
+                    name="inStockOnly"
+                    checked={inStockOnly}
+                    onChange={(e) => setInStockOnly(e.target.checked)}
+                    className="h-[18px] w-[18px] rounded border-line text-cobalt-500 focus:ring-cobalt-500"
+                  />
+                  Chỉ hiện sản phẩm còn hàng
+                </label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={clearFilters} className="btn-ghost btn-sm">
+                    Xóa bộ lọc
+                  </button>
+                  <button type="submit" className="btn-primary btn-sm">
+                    Áp dụng
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
+      </Hero>
+
+      {flashSales.length > 0 && <FlashSaleStrip sales={flashSales} />}
+
+      <div className="mb-5 mt-10 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title">Cửa hàng</h1>
-          <p className="num mt-2 text-[15px] text-ink-muted">
-            {loading ? 'Đang tải sản phẩm…' : `${pagedProducts.totalElements} sản phẩm`}
-          </p>
+          <h2 className="font-display text-[26px] font-extrabold tracking-[-0.03em] text-ink">
+            {categoryId ? categories.find((c) => c.id === categoryId)?.name || 'Sản phẩm' : 'Tất cả sản phẩm'}
+          </h2>
+          <p className="num mt-0.5 text-sm text-ink-muted">{loading ? 'Đang tải…' : `${pagedProducts.totalElements} sản phẩm`}</p>
         </div>
         <label className="flex items-center gap-2 text-sm text-ink-soft">
           <span>Sắp xếp</span>
@@ -189,102 +293,31 @@ export default function ShopPage() {
         </label>
       </div>
 
-      {flashSales.length > 0 && <FlashSaleStrip sales={flashSales} />}
-
-      <form onSubmit={handleSearchSubmit} className="mb-8" role="search">
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-            <input
-              type="search"
-              name="keyword"
-              aria-label="Tìm sản phẩm"
-              autoComplete="off"
-              className="input-field h-12 pl-10 text-base"
-              placeholder="Tìm áo, quần, giày…"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowFilters((v) => !v)}
-            aria-expanded={showFilters}
-            aria-controls="shop-filters"
-            className="btn-secondary h-12 px-3.5"
-          >
-            <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="hidden sm:inline">Bộ lọc</span>
-          </button>
-          <button type="submit" className="btn-primary h-12 px-5">
-            Tìm
-          </button>
-        </div>
-
-        {showFilters && (
-          <div id="shop-filters" className="mt-3 grid grid-cols-2 gap-3 rounded-[14px] border border-line bg-white p-4 md:grid-cols-4">
-            <Field label="Danh mục" className="col-span-2 md:col-span-1">
-              <select className="input-field" name="category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">Tất cả</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Giá từ (₫)">
-              <input type="number" inputMode="numeric" min="0" name="minPrice" className="input-field num" placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
-            </Field>
-            <Field label="Giá đến (₫)">
-              <input type="number" inputMode="numeric" min="0" name="maxPrice" className="input-field num" placeholder="1000000" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
-            </Field>
-            <Field label="Đánh giá" className="col-span-2 md:col-span-1">
-              <select className="input-field" name="minRating" value={minRating} onChange={(e) => setMinRating(e.target.value)}>
-                <option value="">Tất cả</option>
-                <option value="4">Từ 4 sao</option>
-                <option value="3">Từ 3 sao</option>
-              </select>
-            </Field>
-            <div className="col-span-2 flex flex-wrap items-center justify-between gap-3 md:col-span-4">
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-ink-soft">
-                <input
-                  type="checkbox"
-                  name="inStockOnly"
-                  checked={inStockOnly}
-                  onChange={(e) => setInStockOnly(e.target.checked)}
-                  className="h-[18px] w-[18px] rounded border-line text-cobalt-500 focus:ring-cobalt-500"
-                />
-                Chỉ hiện sản phẩm còn hàng
-              </label>
-              <div className="flex gap-2">
-                <button type="button" onClick={clearFilters} className="btn-ghost btn-sm">
-                  Xóa bộ lọc
-                </button>
-                <button type="submit" className="btn-primary btn-sm">
-                  Áp dụng
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </form>
-
       {loading ? (
-        <Loading label="Đang tải sản phẩm…" />
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-3 xl:grid-cols-4" role="status" aria-label="Đang tải sản phẩm">
+          {Array.from({ length: 8 }, (_, i) => (
+            <li key={i}>
+              <Skeleton className="aspect-[4/5] rounded-[20px]" />
+              <Skeleton className="mt-3 h-4 w-3/4" />
+              <Skeleton className="mt-2 h-4 w-1/3" />
+            </li>
+          ))}
+        </ul>
       ) : products.length === 0 ? (
-        <EmptyState icon={PackageSearch} title="Không có sản phẩm phù hợp" action={<button onClick={() => { clearFilters(); setPage(0); setTimeout(() => fetchProducts(0)); }} className="btn-secondary">Xem tất cả sản phẩm</button>}>
+        <EmptyState icon={PackageSearch} title="Không có sản phẩm phù hợp" action={<button onClick={() => { clearFilters(); setPage(0); fetchProducts(0, { keyword: '', categoryId: '', minPrice: '', maxPrice: '', minRating: '', inStockOnly: false }); }} className="btn-secondary">Xem tất cả sản phẩm</button>}>
           Thử từ khóa khác hoặc bỏ bớt bộ lọc.
         </EmptyState>
       ) : (
         <>
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-3 xl:grid-cols-4">
-            {products.map((p) => (
+          <ul key={gridKey} className="grid grid-cols-2 gap-x-3 gap-y-9 sm:gap-x-5 md:grid-cols-3 xl:grid-cols-4">
+            {products.map((p, i) => (
               <ProductCard
                 key={p.id}
+                index={i}
                 product={p}
                 sale={saleByProduct[p.id]}
                 busy={busyId === p.id}
+                added={addedId === p.id}
                 onAdd={() => handleAddToCart(p.id)}
                 onWishlist={() => handleAddWishlist(p.id)}
                 onReviews={() => openReviews(p)}
@@ -293,7 +326,7 @@ export default function ShopPage() {
           </ul>
 
           {pagedProducts.totalPages > 1 && (
-            <nav className="mt-10 flex items-center justify-center gap-3" aria-label="Phân trang">
+            <nav className="mt-12 flex items-center justify-center gap-3" aria-label="Phân trang">
               <button disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))} className="btn-secondary btn-sm">
                 Trang trước
               </button>
@@ -380,90 +413,208 @@ export default function ShopPage() {
   );
 }
 
-function ProductCard({ product: p, sale, busy, onAdd, onWishlist, onReviews }) {
+function Hero({ total, loaded, sales, categories, categoryId, onCategory, children }) {
+  // The swing plays once per session; after that the tag just hangs there.
+  const [swing] = useState(() => {
+    if (sessionStorage.getItem('hero-swung')) return false;
+    sessionStorage.setItem('hero-swung', '1');
+    return true;
+  });
+  const running = sales.filter((s) => s.runningNow !== false);
+  const bestCut = running.reduce((m, s) => Math.max(m, Math.round((1 - Number(s.salePrice) / Number(s.originalPrice)) * 100)), 0);
+  const endsAt = running.map((s) => s.endTime).filter(Boolean).sort()[0];
+  const chips = categories.slice(0, 5);
+
+  return (
+    <section className="relative overflow-hidden rounded-[28px] bg-night px-5 pb-6 pt-9 text-white sm:px-10 sm:pb-10 sm:pt-12">
+      {/* Large cobalt disc, cropped by the panel: the one shape behind the tag. */}
+      <div className="pointer-events-none absolute -right-24 -top-28 h-[420px] w-[420px] rounded-full bg-cobalt-500/90 sm:-right-16" aria-hidden="true" />
+      <div className="pointer-events-none absolute -right-24 -top-28 h-[420px] w-[420px] rounded-full border border-white/10 sm:-right-16 [transform:scale(1.25)]" aria-hidden="true" />
+
+      <div className="relative grid items-end gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0">
+          <h1 className="rise max-w-[14ch] font-display text-[40px] font-extrabold leading-[0.98] tracking-[-0.04em] sm:text-[60px]">
+            Mặc gì hôm nay?
+          </h1>
+          <p className="rise mt-4 max-w-[46ch] text-[15px] leading-relaxed text-white/75 sm:text-base" style={{ '--d': '60ms' }}>
+            Áo, quần, giày chọn sẵn cho mỗi ngày. Giao tận nơi, trả tiền khi nhận hoặc qua VNPay, MoMo.
+          </p>
+          <div className="rise mt-7 max-w-[680px]" style={{ '--d': '120ms' }}>
+            {children}
+          </div>
+          {chips.length > 0 && (
+            <div className="rise mt-4 flex flex-wrap gap-2" style={{ '--d': '170ms' }}>
+              {[{ id: '', name: 'Tất cả' }, ...chips].map((c) => (
+                <button
+                  key={c.id || 'all'}
+                  type="button"
+                  onClick={() => onCategory(c.id)}
+                  aria-pressed={categoryId === c.id}
+                  className={`press min-h-[36px] rounded-full px-4 text-[13px] font-semibold transition-colors duration-150 ${
+                    categoryId === c.id ? 'bg-white text-night' : 'bg-white/10 text-white/85 hover:bg-white/20'
+                  }`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="hidden justify-center lg:flex" aria-hidden="true">
+          <div className={`relative -mt-24 ${swing ? 'tag-swing' : ''}`}>
+            {/* string */}
+            <div className="absolute left-1/2 top-[-120px] h-[132px] w-px -translate-x-1/2 bg-white/40" />
+            <div className="relative w-[230px] rotate-[4deg] rounded-[22px] bg-white px-6 pb-7 pt-12 text-night shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)]">
+              <span className="absolute left-1/2 top-4 h-4 w-4 -translate-x-1/2 rounded-full border-[3px] border-night/15 bg-night" />
+              {bestCut > 0 ? (
+                <>
+                  <p className="text-sm font-semibold text-tag-600">Flash sale</p>
+                  <p className="num font-display text-[76px] font-extrabold leading-none tracking-[-0.05em] text-tag-500">−{bestCut}%</p>
+                  {endsAt && <Countdown to={endsAt} />}
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-cobalt-600">Đang bán</p>
+                  <p className="num font-display text-[84px] font-extrabold leading-none tracking-[-0.05em]">{loaded ? total : '—'}</p>
+                  <p className="mt-1 text-sm text-ink-muted">sản phẩm, giao toàn quốc</p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Countdown({ to }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, new Date(to).getTime() - now);
+  const h = Math.floor(left / 3600000);
+  const m = Math.floor((left % 3600000) / 60000);
+  const sec = Math.floor((left % 60000) / 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return <p className="num mt-2 text-sm text-ink-muted">Kết thúc sau {pad(h)}:{pad(m)}:{pad(sec)}</p>;
+}
+
+function ProductCard({ product: p, index, sale, busy, added, onAdd, onWishlist, onReviews }) {
   const out = p.stockQuantity <= 0;
   const low = !out && p.stockQuantity <= LOW_STOCK;
+  const [liked, setLiked] = useState(false);
+  const cut = sale ? Math.round((1 - Number(sale.salePrice) / Number(p.price)) * 100) : 0;
   return (
-    <li className="flex min-w-0 flex-col">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-[14px] bg-white ring-1 ring-line">
-        <ProductImage src={p.imageUrls?.[0]} name={p.name} className={out ? 'opacity-50 grayscale' : ''} />
+    <li className="product-card rise flex min-w-0 flex-col" style={{ '--d': `${Math.min(index, 7) * 45}ms` }}>
+      <div className="relative aspect-[4/5] overflow-hidden rounded-[20px] bg-white">
+        <div className="product-art h-full w-full">
+          <ProductImage src={p.imageUrls?.[0]} name={p.name} className={out ? 'opacity-50 grayscale' : ''} />
+        </div>
+
+        <div className="absolute left-2.5 top-2.5 flex flex-col items-start gap-1">
+          {out ? (
+            <span className="rounded-full bg-night px-2.5 py-1 text-xs font-semibold text-white">Hết hàng</span>
+          ) : sale ? (
+            <span className="num rounded-full bg-tag-500 px-2.5 py-1 text-xs font-bold text-white">−{cut}%</span>
+          ) : low ? (
+            <span className="num rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-tag-600 backdrop-blur">Chỉ còn {p.stockQuantity}</span>
+          ) : null}
+        </div>
+
         <button
           type="button"
-          onClick={onWishlist}
+          onClick={async () => {
+            if (await onWishlist()) setLiked(true);
+          }}
           aria-label={`Lưu ${p.name} vào yêu thích`}
-          className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-ink-soft backdrop-blur hover:text-tag-500"
+          aria-pressed={liked}
+          className="press absolute right-2.5 top-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-ink-soft backdrop-blur hover:text-tag-500"
         >
-          <Heart className="h-[18px] w-[18px]" aria-hidden="true" />
+          <Heart key={liked ? 'on' : 'off'} className={`h-[18px] w-[18px] ${liked ? 'heart-pop fill-tag-500 text-tag-500' : ''}`} aria-hidden="true" />
         </button>
-        <div className="absolute bottom-2.5 left-2.5 flex flex-col items-start gap-1">
-          {sale && <span className="price-tag price-tag-sale">{formatVnd(sale.salePrice)}</span>}
-          <span className={`price-tag ${sale ? 'text-[13px] font-semibold text-ink-muted line-through decoration-1' : ''}`}>{formatVnd(p.price)}</span>
-        </div>
-        {out && (
-          <span className="absolute left-2.5 top-2.5 rounded-tag bg-ink px-2 py-1 text-xs font-semibold text-white">Hết hàng</span>
-        )}
+
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={out || busy}
+          aria-label={out ? `${p.name} đã hết hàng` : `Thêm ${p.name} vào giỏ`}
+          className={`press absolute bottom-2.5 right-2.5 flex h-11 items-center gap-1.5 rounded-full pl-3 pr-3.5 text-[13px] font-semibold shadow-lg transition-colors duration-150 disabled:cursor-not-allowed ${
+            added ? 'bg-emerald-600 text-white shadow-emerald-900/20' : 'bg-night text-white shadow-night/25 hover:bg-cobalt-500 disabled:bg-night/40'
+          }`}
+        >
+          {added ? (
+            <Check key="ok" className="icon-swap h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Plus key="add" className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+          )}
+          <span className="sr-only">Thêm vào giỏ</span>
+          <span aria-hidden="true">{added ? 'Đã thêm' : 'Thêm'}</span>
+        </button>
       </div>
 
       <h3 className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{p.name}</h3>
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-ink-muted">
-        <button type="button" onClick={onReviews} className="num inline-flex items-center gap-1 hover:text-ink" aria-label={`Xem ${p.reviewCount || 0} đánh giá của ${p.name}`}>
-          {p.reviewCount ? (
-            <>
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-              {p.averageRating.toFixed(1)}
-              <span>({p.reviewCount})</span>
-            </>
-          ) : (
-            'Chưa có đánh giá'
-          )}
-        </button>
-        {low && <span className="font-medium text-tag-600">Chỉ còn {p.stockQuantity}</span>}
+      <div className="mt-1 flex items-baseline gap-2">
+        {sale ? (
+          <>
+            <span className="num font-display text-[18px] font-extrabold tracking-[-0.02em] text-tag-600">{formatVnd(sale.salePrice)}</span>
+            <span className="num text-[13px] text-ink-muted line-through">{formatVnd(p.price)}</span>
+          </>
+        ) : (
+          <span className="num font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink">{formatVnd(p.price)}</span>
+        )}
       </div>
-
-      <div className="mt-3 flex gap-2">
-        <button onClick={onAdd} disabled={out || busy} className="btn-dark btn-sm flex-1 px-2">
-          <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-          {busy ? 'Đang thêm…' : out ? 'Hết hàng' : (
-            <>
-              <span className="sm:hidden">Thêm</span>
-              <span className="hidden sm:inline">Thêm vào giỏ</span>
-            </>
-          )}
-        </button>
-        <button type="button" onClick={onReviews} className="btn-icon h-9 w-9" aria-label={`Đánh giá ${p.name}`}>
-          <MessageSquare className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onReviews}
+        className="num mt-1 inline-flex min-h-[28px] w-fit items-center gap-1 text-[13px] text-ink-muted hover:text-ink"
+        aria-label={`Đánh giá ${p.name}: ${p.reviewCount ? `${p.averageRating.toFixed(1)} sao, ${p.reviewCount} lượt` : 'chưa có'}`}
+      >
+        {p.reviewCount ? (
+          <>
+            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+            <span className="font-medium text-ink-soft">{p.averageRating.toFixed(1)}</span>
+            <span>({p.reviewCount} đánh giá)</span>
+          </>
+        ) : (
+          <>
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            Viết đánh giá đầu tiên
+          </>
+        )}
+      </button>
     </li>
   );
 }
 
 function FlashSaleStrip({ sales }) {
   return (
-    <section aria-labelledby="flash-title" className="mb-8 overflow-hidden rounded-[16px] bg-tag-500 text-white">
-      <div className="flex items-center gap-2 px-5 pt-4">
+    <section aria-labelledby="flash-title" className="mt-8 overflow-hidden rounded-[24px] bg-tag-500 text-white">
+      <div className="flex items-center gap-2 px-5 pt-5 sm:px-6">
         <Zap className="h-5 w-5 fill-white" aria-hidden="true" />
-        <h2 id="flash-title" className="text-lg font-extrabold tracking-tight">
+        <h2 id="flash-title" className="font-display text-xl font-extrabold tracking-[-0.02em]">
           Flash sale
         </h2>
         <span className="text-sm text-white/80">Số lượng có hạn</span>
       </div>
-      <ul className="flex gap-3 overflow-x-auto px-5 pb-5 pt-3 [scrollbar-width:thin]">
-        {sales.map((s) => {
+      <ul className="flex gap-3 overflow-x-auto px-5 pb-5 pt-3 [scrollbar-width:thin] sm:px-6">
+        {sales.map((s, i) => {
           const sold = s.soldQuantity ?? Math.max(0, (s.maxQuantity || 0) - (s.remainingQuantity || 0));
           const pct = s.maxQuantity ? Math.round((sold / s.maxQuantity) * 100) : 0;
           return (
-            <li key={s.id} className="w-[220px] shrink-0 rounded-[12px] bg-white p-3 text-ink">
+            <li key={s.id} className="rise w-[230px] shrink-0 rounded-[16px] bg-white p-3.5 text-ink" style={{ '--d': `${Math.min(i, 5) * 50}ms` }}>
               <p className="truncate font-semibold">{s.productName}</p>
               <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="num text-lg font-extrabold text-tag-600">{formatVnd(s.salePrice)}</span>
+                <span className="num font-display text-xl font-extrabold text-tag-600">{formatVnd(s.salePrice)}</span>
                 <span className="num text-xs text-ink-muted line-through">{formatVnd(s.originalPrice)}</span>
               </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-tag-50" aria-hidden="true">
-                <div className="h-full rounded-full bg-tag-500" style={{ width: `${pct}%` }} />
+              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-tag-50" aria-hidden="true">
+                <div className="h-full origin-left rounded-full bg-tag-500" style={{ transform: `scaleX(${pct / 100})` }} />
               </div>
-              <p className="num mt-1 text-xs text-ink-muted">
-                Còn {s.remainingQuantity}/{s.maxQuantity}
+              <p className="num mt-1.5 text-xs text-ink-muted">
+                Đã bán {sold}/{s.maxQuantity}
               </p>
             </li>
           );

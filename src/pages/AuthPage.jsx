@@ -53,20 +53,21 @@ export default function AuthPage() {
   const isLogin = mode === 'login';
 
   return (
-    <div className="mx-auto grid max-w-[960px] overflow-hidden rounded-[18px] border border-line bg-white md:grid-cols-[1fr_1.1fr]">
-      <div className="hidden flex-col justify-between bg-cobalt-500 p-8 text-white md:flex">
-        <p className="text-xl font-extrabold tracking-[-0.03em]">ShopArch</p>
-        <div>
-          <p className="text-[34px] font-extrabold leading-[1.08] tracking-[-0.02em]">
+    <div className="mx-auto grid max-w-[980px] overflow-hidden rounded-[28px] border border-line/80 bg-white shadow-[0_24px_60px_-30px_rgba(15,27,77,0.35)] md:grid-cols-[1fr_1.1fr]">
+      <div className="relative hidden flex-col justify-between overflow-hidden bg-night p-9 text-white md:flex">
+        <div className="pointer-events-none absolute -bottom-44 -right-36 h-[340px] w-[340px] rounded-full bg-cobalt-500" aria-hidden="true" />
+        <p translate="no" className="relative font-display text-xl font-extrabold tracking-[-0.03em]">ShopArch</p>
+        <div className="relative">
+          <p className="rise font-display text-[40px] font-extrabold leading-[1.02] tracking-[-0.04em]">
             Quần áo, giày dép
             <br />
             giao tận nhà.
           </p>
-          <p className="mt-3 max-w-[34ch] text-white/80">
+          <p className="rise mt-4 max-w-[34ch] text-white/75" style={{ '--d': '60ms' }}>
             Theo dõi đơn hàng, lưu sản phẩm yêu thích và nhận thông báo khi đơn được giao.
           </p>
         </div>
-        <span className="price-tag self-start">Trả tiền khi nhận hàng</span>
+        <span className="price-tag relative -rotate-3 self-start">Trả tiền khi nhận hàng</span>
       </div>
 
       <div className="p-6 sm:p-10">

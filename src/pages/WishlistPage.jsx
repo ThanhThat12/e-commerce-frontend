@@ -64,10 +64,10 @@ export default function WishlistPage() {
         </EmptyState>
       ) : (
         <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-3 xl:grid-cols-4">
-          {products.map((p) => {
+          {products.map((p, pi) => {
             const out = p.stockQuantity <= 0;
             return (
-              <li key={p.id} className="flex min-w-0 flex-col">
+              <li key={p.id} className="product-card rise flex min-w-0 flex-col" style={{ '--d': `${Math.min(pi, 7) * 45}ms` }}>
                 <div className="relative aspect-[4/5] overflow-hidden rounded-[14px] bg-white ring-1 ring-line">
                   <ProductImage src={p.imageUrls?.[0]} name={p.name} className={out ? 'opacity-50 grayscale' : ''} />
                   <span className="price-tag absolute bottom-2.5 left-2.5">{formatVnd(p.price)}</span>

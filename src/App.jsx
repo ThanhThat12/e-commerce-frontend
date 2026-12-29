@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import ShopPage from './pages/ShopPage.jsx';
@@ -14,6 +14,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
 const guarded = (el, adminOnly = false) => <ProtectedRoute adminOnly={adminOnly}>{el}</ProtectedRoute>;
 
 export default function App() {
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -24,6 +25,7 @@ export default function App() {
       </a>
       <Navbar />
       <main id="main" className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-7 sm:px-6 sm:py-10">
+        <div key={pathname} className="page-enter">
         <Routes>
           <Route path="/" element={<ShopPage />} />
           <Route path="/auth" element={<AuthPage />} />
@@ -35,10 +37,13 @@ export default function App() {
           <Route path="/admin" element={guarded(<AdminDashboardPage />, true)} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </div>
       </main>
-      <footer className="border-t border-line bg-white">
-        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-2 px-4 py-5 text-[13px] text-ink-muted sm:px-6">
-          <span className="font-bold text-ink">ShopArch</span>
+      <footer className="mt-10 bg-night text-white/70">
+        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-8 text-[13px] sm:px-6">
+          <span translate="no" className="font-display text-lg font-extrabold tracking-[-0.03em] text-white">
+            ShopArch
+          </span>
           <span>Giao hàng toàn quốc, thanh toán khi nhận hàng hoặc qua VNPay, MoMo</span>
         </div>
       </footer>
