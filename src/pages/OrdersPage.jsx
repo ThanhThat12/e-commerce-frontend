@@ -1,24 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Package, Truck, CreditCard, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Package, Truck, CreditCard, Search, X } from 'lucide-react';
 import { api, formatVnd, formatDateTime } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import {
+  ConfirmButton,
+  EmptyState,
+  Loading,
+  OrderStatusBadge,
+  PageHeader,
+  paymentMethodLabel,
+  paymentStatusLabel,
+} from '../components/ui.jsx';
 
-const STATUS_STYLE = {
-  PENDING: 'bg-amber-100 text-amber-800',
-  PAID: 'bg-blue-100 text-blue-800',
-  SHIPPING: 'bg-indigo-100 text-indigo-800',
-  DELIVERED: 'bg-emerald-100 text-emerald-800',
-  CANCELLED: 'bg-rose-100 text-rose-800',
-};
+const shortId = (id) => (id ? id.slice(-8).toUpperCase() : '');
 
 export default function OrdersPage() {
   const { user } = useAuth();
   const { pushToast } = useToast();
   const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [trackingInput, setTrackingInput] = useState('');
-  const [shipmentDetail, setShipmentDetail] = useState(null);
-  const [paymentDetail, setPaymentDetail] = useState(null);
+  const [trackedShipment, setTrackedShipment] = useState(null);
+  const [details, setDetails] = useState({}); // orderId -> { payment, shipment, open }
+  const [busy, setBusy] = useState(null);
 
   const loadOrders = async () => {
     try {
@@ -26,6 +32,8 @@ export default function OrdersPage() {
       setOrders(data || []);
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -33,41 +41,39 @@ export default function OrdersPage() {
     if (user?.id) loadOrders();
   }, [user?.id]);
 
-  const handlePay = async (orderId) => {
+  const run = async (orderId, fn, okMessage) => {
+    setBusy(orderId);
     try {
-      await api.patch(`/api/orders/${orderId}/pay`);
-      pushToast('Đã thanh toán đơn hàng');
-      loadOrders();
+      await fn();
+      pushToast(okMessage);
+      await loadOrders();
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
-  const handleCancel = async (orderId) => {
-    try {
-      await api.patch(`/api/orders/${orderId}/cancel`, { reason: 'Khách hàng yêu cầu hủy' });
-      pushToast('Đã hủy đơn hàng');
-      loadOrders();
-    } catch (err) {
-      pushToast(err.message, 'error');
-    }
-  };
+  const handlePay = (order) =>
+    run(order.id, () => api.patch(`/api/orders/${order.id}/pay`), order.paymentMethod === 'COD' ? 'Đã xác nhận đơn' : 'Đã thanh toán');
 
-  const viewPayment = async (orderId) => {
-    try {
-      const data = await api.get(`/api/payments/orders/${orderId}`);
-      setPaymentDetail(data);
-    } catch (err) {
-      pushToast(err.message, 'error');
-    }
-  };
+  const handleCancel = (orderId) =>
+    run(orderId, () => api.patch(`/api/orders/${orderId}/cancel`, { reason: 'Khách hàng yêu cầu hủy' }), 'Đã hủy đơn');
 
-  const viewOrderShipment = async (orderId) => {
+  const toggleDetail = async (orderId, kind) => {
+    const current = details[orderId];
+    if (current?.open === kind) {
+      setDetails({ ...details, [orderId]: { ...current, open: null } });
+      return;
+    }
     try {
-      const data = await api.get(`/api/shipping/shipments/orders/${orderId}`);
-      setShipmentDetail(data);
+      const data =
+        kind === 'payment'
+          ? await api.get(`/api/payments/orders/${orderId}`)
+          : await api.get(`/api/shipping/shipments/orders/${orderId}`);
+      setDetails((prev) => ({ ...prev, [orderId]: { ...prev[orderId], [kind]: data, open: kind } }));
     } catch (err) {
-      pushToast(err.message, 'error');
+      pushToast(kind === 'shipment' ? 'Đơn này chưa có vận đơn' : err.message, 'error');
     }
   };
 
@@ -76,121 +82,171 @@ export default function OrdersPage() {
     if (!trackingInput.trim()) return;
     try {
       const data = await api.get(`/api/shipping/shipments/track/${encodeURIComponent(trackingInput.trim())}`);
-      setShipmentDetail(data);
+      setTrackedShipment(data);
     } catch (err) {
       pushToast(err.message, 'error');
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Package className="h-5 w-5 text-brand-600" />
-          <h1 className="text-xl font-bold text-slate-900">Đơn hàng & Theo dõi vận đơn</h1>
-        </div>
-
-        <form onSubmit={searchTracking} className="flex gap-2">
+    <div>
+      <PageHeader title="Đơn hàng">
+        <form onSubmit={searchTracking} className="flex w-full gap-2 sm:w-auto" role="search">
           <input
-            className="input-field w-56"
-            placeholder="Tra mã vận đơn (GHN-...)"
+            className="input-field sm:w-60"
+            name="tracking"
+            aria-label="Mã vận đơn"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Mã vận đơn, ví dụ GHN-…"
             value={trackingInput}
             onChange={(e) => setTrackingInput(e.target.value)}
           />
-          <button type="submit" className="btn-secondary">
-            <Search className="h-4 w-4" /> Tra cứu
+          <button type="submit" className="btn-secondary shrink-0">
+            <Search className="h-4 w-4" aria-hidden="true" /> Tra cứu
           </button>
         </form>
-      </div>
+      </PageHeader>
 
-      {shipmentDetail && (
-        <div className="card border-indigo-200 bg-indigo-50/50 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-indigo-900">
-              Vận đơn {shipmentDetail.trackingCode} ({shipmentDetail.carrier}) — {shipmentDetail.status}
-            </h2>
-            <button onClick={() => setShipmentDetail(null)} className="text-xs text-slate-500 hover:underline">
-              Đóng
+      {trackedShipment && (
+        <section className="card mb-6 border-cobalt-100" aria-live="polite">
+          <div className="mb-2 flex items-start justify-between gap-3">
+            <h2 className="panel-title">Vận đơn {trackedShipment.trackingCode}</h2>
+            <button onClick={() => setTrackedShipment(null)} className="btn-icon h-9 w-9 border-0" aria-label="Đóng kết quả tra cứu">
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="space-y-2 text-xs">
-            {(shipmentDetail.history || []).map((ev, i) => (
-              <div key={i} className="rounded-lg bg-white p-2.5 border border-indigo-100">
-                <span className="font-semibold text-indigo-700">{ev.status}</span> — {ev.location}: {ev.description}
-                <span className="ml-2 text-slate-400">({formatDateTime(ev.timestamp)})</span>
-              </div>
-            ))}
-          </div>
-        </div>
+          <ShipmentDetail shipment={trackedShipment} />
+        </section>
       )}
 
-      {paymentDetail && (
-        <div className="card border-emerald-200 bg-emerald-50/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span className="font-bold text-emerald-900">Giao dịch {paymentDetail.transactionRef}</span> — Phương thức:{' '}
-            {paymentDetail.method} — Trạng thái: <b>{paymentDetail.status}</b> — Số tiền:{' '}
-            <b>{formatVnd(paymentDetail.amount)}</b> ({paymentDetail.gatewayMessage})
-          </div>
-          <button onClick={() => setPaymentDetail(null)} className="text-slate-500 hover:underline">
-            Đóng
-          </button>
-        </div>
-      )}
-
-      {orders.length === 0 ? (
-        <div className="card py-12 text-center text-sm text-slate-500">Bạn chưa có đơn hàng nào.</div>
+      {loading ? (
+        <Loading label="Đang tải đơn hàng…" />
+      ) : orders.length === 0 ? (
+        <EmptyState icon={Package} title="Bạn chưa có đơn hàng nào" action={<Link to="/" className="btn-primary">Mua sắm ngay</Link>}>
+          Đơn hàng bạn đặt sẽ hiện ở đây cùng trạng thái giao hàng.
+        </EmptyState>
       ) : (
-        <div className="space-y-4">
-          {orders.map((order) => (
-            <div key={order.id} className="card space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <span className="font-bold text-slate-900">Đơn #{order.id}</span>
-                  <span className="ml-2 text-xs text-slate-500">{formatDateTime(order.createdAt)}</span>
-                </div>
-                <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATUS_STYLE[order.status] || ''}`}>
-                  {order.status}
-                </span>
-              </div>
-
-              <div className="space-y-1 text-sm">
-                {(order.items || []).map((it, idx) => (
-                  <div key={idx} className="flex justify-between text-slate-700">
-                    <span>
-                      {it.productName} × {it.quantity}
+        <ul className="space-y-4">
+          {orders.map((order) => {
+            const d = details[order.id] || {};
+            const canPay = order.status === 'PENDING';
+            const canCancel = order.status === 'PENDING' || order.status === 'PAID';
+            return (
+              <li key={order.id} className="card p-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+                  <div className="min-w-0">
+                    <span className="font-bold" title={order.id}>
+                      Đơn #{shortId(order.id)}
                     </span>
-                    <span className="font-medium">{formatVnd(Number(it.unitPrice) * it.quantity)}</span>
+                    <span className="ml-2 text-sm text-ink-muted">{formatDateTime(order.createdAt)}</span>
                   </div>
-                ))}
-              </div>
+                  <OrderStatusBadge status={order.status} />
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                <div className="text-sm">
-                  Tổng tiền: <span className="text-base font-bold text-brand-600">{formatVnd(order.totalAmount)}</span>{' '}
-                  <span className="text-xs text-slate-500">({order.paymentMethod})</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {order.status === 'PENDING' && (
-                    <button onClick={() => handlePay(order.id)} className="btn-primary !py-1.5 text-xs">
-                      Thanh toán ngay
+                <ul className="space-y-1.5 px-5 py-4 text-[15px]">
+                  {(order.items || []).map((it, idx) => (
+                    <li key={idx} className="flex justify-between gap-4">
+                      <span className="min-w-0 text-ink-soft">
+                        {it.productName} <span className="num text-ink-muted">× {it.quantity}</span>
+                      </span>
+                      <span className="num shrink-0">{formatVnd(Number(it.unitPrice) * it.quantity)}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3.5">
+                  <div>
+                    <span className="num text-lg font-extrabold">{formatVnd(order.totalAmount)}</span>
+                    <span className="ml-2 text-sm text-ink-muted">{paymentMethodLabel(order.paymentMethod)}</span>
+                    {order.status === 'CANCELLED' && order.cancelReason && (
+                      <p className="mt-0.5 text-sm text-ink-muted">Lý do hủy: {order.cancelReason}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => toggleDetail(order.id, 'payment')}
+                      aria-expanded={d.open === 'payment'}
+                      className="btn-ghost btn-sm"
+                    >
+                      <CreditCard className="h-4 w-4" aria-hidden="true" /> Thanh toán
                     </button>
-                  )}
-                  {(order.status === 'PENDING' || order.status === 'PAID') && (
-                    <button onClick={() => handleCancel(order.id)} className="btn-danger !py-1.5 text-xs">
-                      Hủy đơn
+                    <button
+                      onClick={() => toggleDetail(order.id, 'shipment')}
+                      aria-expanded={d.open === 'shipment'}
+                      className="btn-ghost btn-sm"
+                    >
+                      <Truck className="h-4 w-4" aria-hidden="true" /> Vận đơn
                     </button>
-                  )}
-                  <button onClick={() => viewPayment(order.id)} className="btn-secondary !py-1.5 text-xs">
-                    <CreditCard className="h-3.5 w-3.5" /> Thanh toán
-                  </button>
-                  <button onClick={() => viewOrderShipment(order.id)} className="btn-secondary !py-1.5 text-xs">
-                    <Truck className="h-3.5 w-3.5" /> Vận đơn
-                  </button>
+                    {canCancel && (
+                      <ConfirmButton onConfirm={() => handleCancel(order.id)} disabled={busy === order.id} confirmLabel="Bấm lần nữa để hủy">
+                        Hủy đơn
+                      </ConfirmButton>
+                    )}
+                    {canPay && (
+                      <button onClick={() => handlePay(order)} disabled={busy === order.id} className="btn-primary btn-sm">
+                        {order.paymentMethod === 'COD' ? 'Xác nhận đơn' : 'Thanh toán ngay'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </div>
+
+                {d.open === 'payment' && d.payment && (
+                  <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-line bg-ground/60 px-5 py-4 text-sm sm:grid-cols-4">
+                    <Detail label="Mã giao dịch" value={d.payment.transactionRef || 'Chưa có'} />
+                    <Detail label="Phương thức" value={paymentMethodLabel(d.payment.method)} />
+                    <Detail label="Trạng thái" value={paymentStatusLabel(d.payment.status)} />
+                    <Detail label="Số tiền" value={formatVnd(d.payment.amount)} />
+                    {d.payment.gatewayMessage && <p className="col-span-full text-ink-muted">{d.payment.gatewayMessage}</p>}
+                  </dl>
+                )}
+                {d.open === 'shipment' && d.shipment && (
+                  <div className="border-t border-line bg-ground/60 px-5 py-4">
+                    <ShipmentDetail shipment={d.shipment} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Detail({ label, value }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-ink-muted">{label}</dt>
+      <dd className="num break-words font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function ShipmentDetail({ shipment }) {
+  const history = shipment.history || [];
+  return (
+    <div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <Detail label="Hãng vận chuyển" value={shipment.carrier} />
+        <Detail label="Mã vận đơn" value={shipment.trackingCode} />
+        <Detail label="Trạng thái" value={shipment.status} />
+      </dl>
+      {history.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-muted">Chưa có cập nhật hành trình.</p>
+      ) : (
+        <ol className="mt-3 space-y-3 border-l-2 border-cobalt-100 pl-4">
+          {history.map((ev, i) => (
+            <li key={i} className="relative">
+              <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-cobalt-500" aria-hidden="true" />
+              <p className="text-sm font-semibold">
+                {ev.status} <span className="font-normal text-ink-muted">tại {ev.location}</span>
+              </p>
+              <p className="text-sm text-ink-soft">{ev.description}</p>
+              <p className="text-xs text-ink-muted">{formatDateTime(ev.timestamp)}</p>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
     </div>
   );

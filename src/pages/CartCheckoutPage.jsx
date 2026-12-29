@@ -1,9 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Trash2, Tag, Truck, CreditCard } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Trash2, Minus, Plus, Truck, ShoppingCart } from 'lucide-react';
 import { api, formatVnd } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { EmptyState, Field, Loading, PageHeader, ProductImage } from '../components/ui.jsx';
+
+const PAYMENT_OPTIONS = [
+  { value: 'COD', label: 'Thanh toán khi nhận hàng', note: 'Trả tiền mặt cho người giao' },
+  { value: 'VNPAY', label: 'VNPay', note: 'Thẻ ATM, QR ngân hàng' },
+  { value: 'MOMO', label: 'Ví MoMo', note: 'Thanh toán qua ví' },
+];
+
+// Backend sends lines like "Subtotal: 2340000", "Voucher (SALE10): -234000", "Shipping Fee: FREE".
+const BREAKDOWN_LABELS = [
+  [/^Subtotal$/i, () => 'Tạm tính'],
+  [/^Shipping Fee$/i, () => 'Phí vận chuyển'],
+  [/^VIP Member Discount\s*\((.+)\)$/i, (m) => `Ưu đãi thành viên VIP (${m[1]})`],
+  [/^Voucher\s*\((.+)\)$/i, (m) => `Mã giảm giá ${m[1]}`],
+];
+
+function breakdownRow(line) {
+  const idx = line.lastIndexOf(':');
+  if (idx < 0) return { label: line, value: '' };
+  const rawLabel = line.slice(0, idx).trim();
+  const rawValue = line.slice(idx + 1).trim();
+  let label = rawLabel;
+  for (const [re, fn] of BREAKDOWN_LABELS) {
+    const m = rawLabel.match(re);
+    if (m) { label = fn(m); break; }
+  }
+  if (/^free$/i.test(rawValue)) return { label, value: 'Miễn phí', discount: true };
+  const sign = rawValue.startsWith('-') ? '−' : rawValue.startsWith('+') ? '+' : '';
+  const amount = Number(rawValue.replace(/^[+-]/, ''));
+  if (Number.isNaN(amount)) return { label, value: rawValue };
+  return { label, value: `${sign}${formatVnd(amount)}`, discount: sign === '−' };
+}
 
 export default function CartCheckoutPage() {
   const { user } = useAuth();
@@ -11,7 +43,9 @@ export default function CartCheckoutPage() {
   const navigate = useNavigate();
 
   const [cart, setCart] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [voucherCode, setVoucherCode] = useState('');
+  const [appliedVoucher, setAppliedVoucher] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const [shippingQuotes, setShippingQuotes] = useState([]);
   const [address, setAddress] = useState({
@@ -23,14 +57,19 @@ export default function CartCheckoutPage() {
     city: 'Ho Chi Minh',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [busyItem, setBusyItem] = useState(null);
 
-  const loadCart = async (code = voucherCode) => {
+  const loadCart = async (code = appliedVoucher) => {
     try {
       const q = code?.trim() ? `?voucherCode=${encodeURIComponent(code.trim())}` : '';
       const data = await api.get(`/api/carts/${user.id}${q}`);
       setCart(data);
+      return true;
     } catch (err) {
       pushToast(err.message, 'error');
+      return false;
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -57,22 +96,45 @@ export default function CartCheckoutPage() {
     }
   }, [user?.id]);
 
+  // Quotes follow the city as the person types, without a request per keystroke.
+  useEffect(() => {
+    const t = setTimeout(() => loadQuotes(address.city), 500);
+    return () => clearTimeout(t);
+  }, [address.city]);
+
+  const applyVoucher = async () => {
+    const code = voucherCode.trim();
+    if (await loadCart(code)) {
+      setAppliedVoucher(code);
+      if (code) pushToast(`Đã áp dụng mã ${code}`);
+    }
+  };
+
   const updateQty = async (productId, quantity) => {
+    if (quantity < 1) return;
+    setBusyItem(productId);
     try {
       const data = await api.put(`/api/carts/${user.id}/items/${productId}`, { quantity });
       setCart(data);
+      if (appliedVoucher) loadCart(appliedVoucher);
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setBusyItem(null);
     }
   };
 
   const removeItem = async (productId) => {
+    setBusyItem(productId);
     try {
       const data = await api.del(`/api/carts/${user.id}/items/${productId}`);
       setCart(data);
+      if (appliedVoucher) loadCart(appliedVoucher);
       pushToast('Đã xóa khỏi giỏ hàng');
     } catch (err) {
       pushToast(err.message, 'error');
+    } finally {
+      setBusyItem(null);
     }
   };
 
@@ -83,10 +145,10 @@ export default function CartCheckoutPage() {
       const order = await api.post('/api/orders/checkout', {
         userId: user.id,
         paymentMethod,
-        voucherCode: voucherCode.trim() || null,
+        voucherCode: appliedVoucher || null,
         shippingAddress: address,
       });
-      pushToast(`Đặt hàng thành công! Mã đơn #${order.id}`);
+      pushToast(`Đã đặt hàng, mã đơn ${order.id}`);
       navigate('/orders');
     } catch (err) {
       pushToast(err.message, 'error');
@@ -95,162 +157,198 @@ export default function CartCheckoutPage() {
     }
   };
 
+  const setAddr = (key) => (e) => setAddress({ ...address, [key]: e.target.value });
   const items = cart?.items || [];
 
+  if (loading) return <Loading label="Đang tải giỏ hàng…" />;
+
+  if (items.length === 0) {
+    return (
+      <>
+        <PageHeader title="Giỏ hàng" />
+        <EmptyState icon={ShoppingCart} title="Giỏ hàng đang trống" action={<Link to="/" className="btn-primary">Xem sản phẩm</Link>}>
+          Thêm sản phẩm từ cửa hàng, chúng sẽ chờ bạn ở đây.
+        </EmptyState>
+      </>
+    );
+  }
+
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
-      {/* Cart Items */}
-      <div className="space-y-4 lg:col-span-2">
-        <h1 className="text-xl font-bold text-slate-900">Giỏ hàng của bạn</h1>
-
-        {items.length === 0 ? (
-          <div className="card py-12 text-center text-sm text-slate-500">Giỏ hàng hiện đang trống.</div>
-        ) : (
-          <div className="space-y-3">
+    <>
+      <PageHeader title="Giỏ hàng" subtitle={`${items.reduce((n, i) => n + i.quantity, 0)} sản phẩm`} />
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="space-y-6">
+          <ul className="divide-y divide-line rounded-[14px] border border-line bg-white">
             {items.map((item) => (
-              <div key={item.productId} className="card flex flex-wrap items-center justify-between gap-4 p-4">
-                <div>
-                  <h3 className="font-semibold text-slate-900">{item.productName}</h3>
-                  <p className="text-sm text-brand-600 font-medium">{formatVnd(item.unitPrice)}</p>
+              <li key={item.productId} className="flex gap-4 p-4">
+                <div className="h-20 w-16 shrink-0 overflow-hidden rounded-[10px]">
+                  <ProductImage src={item.imageUrl} name={item.productName} className="text-lg" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => updateQty(item.productId, item.quantity - 1)}
-                    className="btn-secondary !px-2.5 !py-1"
-                  >
-                    -
-                  </button>
-                  <span className="w-8 text-center text-sm font-semibold">{item.quantity}</span>
-                  <button
-                    onClick={() => updateQty(item.productId, item.quantity + 1)}
-                    className="btn-secondary !px-2.5 !py-1"
-                  >
-                    +
-                  </button>
-                  <button onClick={() => removeItem(item.productId)} className="btn-secondary !p-2 ml-2">
-                    <Trash2 className="h-4 w-4 text-rose-500" />
-                  </button>
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <h3 className="line-clamp-2 font-semibold text-ink">{item.productName}</h3>
+                    <p className="num text-sm text-ink-muted">{formatVnd(item.unitPrice)} / sản phẩm</p>
+                  </div>
+                  <div className="flex items-center gap-2 sm:gap-3">
+                    <div className="flex shrink-0 items-center rounded-[10px] border border-line" role="group" aria-label={`Số lượng ${item.productName}`}>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(item.productId, item.quantity - 1)}
+                        disabled={item.quantity <= 1 || busyItem === item.productId}
+                        className="flex h-9 w-8 items-center justify-center text-ink-soft disabled:opacity-35 sm:w-9"
+                        aria-label="Giảm 1"
+                      >
+                        <Minus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <span className="num w-8 text-center text-sm font-semibold" aria-live="polite">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(item.productId, item.quantity + 1)}
+                        disabled={busyItem === item.productId}
+                        className="flex h-9 w-8 items-center justify-center text-ink-soft disabled:opacity-35 sm:w-9"
+                        aria-label="Tăng 1"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <span className="num min-w-0 flex-1 whitespace-nowrap text-right font-bold sm:w-[104px] sm:flex-none">{formatVnd(Number(item.unitPrice) * item.quantity)}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeItem(item.productId)}
+                      disabled={busyItem === item.productId}
+                      className="btn-icon h-9 w-9 shrink-0 border-0 hover:text-tag-600"
+                      aria-label={`Xóa ${item.productName}`}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
-        )}
+          </ul>
 
-        {/* Shipping Quotes */}
-        {shippingQuotes.length > 0 && (
-          <div className="card space-y-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <Truck className="h-4 w-4 text-brand-600" />
-              <span>Báo giá vận chuyển tham khảo ({address.city})</span>
+          <form onSubmit={handleCheckout} id="checkout" className="card space-y-4">
+            <h2 className="panel-title">Giao tới</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Người nhận">
+                <input className="input-field" name="name" autoComplete="name" required value={address.recipientName} onChange={setAddr('recipientName')} />
+              </Field>
+              <Field label="Số điện thoại">
+                <input className="input-field" type="tel" name="tel" autoComplete="tel" inputMode="tel" required value={address.phone || ''} onChange={setAddr('phone')} />
+              </Field>
+              <Field label="Số nhà, tên đường" className="sm:col-span-2">
+                <input className="input-field" name="street" autoComplete="street-address" required value={address.street} onChange={setAddr('street')} placeholder="12 Nguyễn Huệ…" />
+              </Field>
+              <Field label="Quận / huyện">
+                <input className="input-field" name="district" autoComplete="address-level2" value={address.district || ''} onChange={setAddr('district')} />
+              </Field>
+              <Field label="Tỉnh / thành phố">
+                <input className="input-field" name="city" autoComplete="address-level1" required value={address.city} onChange={setAddr('city')} />
+              </Field>
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {shippingQuotes.map((q) => (
-                <div key={q.carrier} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <p className="font-bold text-slate-800">{q.carrier}</p>
-                  <p className="text-brand-600 font-semibold">{formatVnd(q.fee)}</p>
-                  <p className="text-slate-500">Dự kiến: {q.estimatedDays} ngày</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
 
-      {/* Pricing Breakdown & Checkout Form */}
-      <div className="space-y-4">
-        <div className="card space-y-4">
-          <h2 className="font-bold text-slate-900">Tính giá & Mã giảm giá</h2>
-          <div className="flex gap-2">
-            <input
-              className="input-field"
-              placeholder="Nhập mã Voucher..."
-              value={voucherCode}
-              onChange={(e) => setVoucherCode(e.target.value)}
-            />
-            <button type="button" onClick={() => loadCart(voucherCode)} className="btn-secondary shrink-0">
-              <Tag className="h-4 w-4" /> Áp dụng
-            </button>
-          </div>
-
-          {cart && (
-            <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 text-xs">
-              {(cart.priceBreakdown || []).map((line, i) => (
-                <p key={i} className="text-slate-600">
-                  {line}
-                </p>
-              ))}
-              <div className="mt-2 flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                <span>Tổng thanh toán</span>
-                <span className="text-brand-600">{formatVnd(cart.finalTotal)}</span>
+            <fieldset>
+              <legend className="panel-title mb-3">Thanh toán</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {PAYMENT_OPTIONS.map((o) => (
+                  <label
+                    key={o.value}
+                    className={`flex cursor-pointer gap-3 rounded-[12px] border p-3 transition-colors ${
+                      paymentMethod === o.value ? 'border-cobalt-500 bg-cobalt-50' : 'border-line hover:bg-ground'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value={o.value}
+                      checked={paymentMethod === o.value}
+                      onChange={() => setPaymentMethod(o.value)}
+                      className="mt-0.5 h-4 w-4 border-line text-cobalt-500 focus:ring-cobalt-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink">{o.label}</span>
+                      <span className="block text-xs text-ink-muted">{o.note}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
-            </div>
+            </fieldset>
+          </form>
+
+          {shippingQuotes.length > 0 && (
+            <section className="card">
+              <h2 className="panel-title flex items-center gap-2">
+                <Truck className="h-[18px] w-[18px] text-cobalt-500" aria-hidden="true" /> Phí giao tới {address.city}
+              </h2>
+              <p className="mb-3 mt-1 text-sm text-ink-muted">Giá tham khảo cho gói khoảng 1,5 kg.</p>
+              <ul className="divide-y divide-line text-sm">
+                {shippingQuotes.map((q) => (
+                  <li key={q.carrier} className="grid grid-cols-[1fr_auto_6rem] items-center gap-4 py-2.5">
+                    <span className="font-medium">{q.carrier}</span>
+                    <span className="num text-ink-muted">{q.estimatedDays} ngày</span>
+                    <span className="num text-right font-semibold">{formatVnd(q.fee)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
 
-        <form onSubmit={handleCheckout} className="card space-y-3">
-          <div className="flex items-center gap-2 font-bold text-slate-900">
-            <CreditCard className="h-4 w-4 text-brand-600" />
-            <span>Thông tin đặt hàng</span>
-          </div>
-
-          <input
-            className="input-field"
-            required
-            placeholder="Người nhận"
-            value={address.recipientName}
-            onChange={(e) => setAddress({ ...address, recipientName: e.target.value })}
-          />
-          <input
-            className="input-field"
-            required
-            placeholder="Số điện thoại"
-            value={address.phone}
-            onChange={(e) => setAddress({ ...address, phone: e.target.value })}
-          />
-          <input
-            className="input-field"
-            required
-            placeholder="Số nhà, tên đường"
-            value={address.street}
-            onChange={(e) => setAddress({ ...address, street: e.target.value })}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              className="input-field"
-              placeholder="Quận / Huyện"
-              value={address.district}
-              onChange={(e) => setAddress({ ...address, district: e.target.value })}
-            />
-            <input
-              className="input-field"
-              required
-              placeholder="Thành phố"
-              value={address.city}
-              onChange={(e) => {
-                setAddress({ ...address, city: e.target.value });
-                loadQuotes(e.target.value);
-              }}
-            />
-          </div>
-
+        <aside className="card space-y-4 lg:sticky lg:top-24">
+          <h2 className="panel-title">Tóm tắt đơn hàng</h2>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Phương thức thanh toán</label>
-            <select
-              className="input-field"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-            >
-              <option value="COD">COD (Thanh toán khi nhận hàng)</option>
-              <option value="VNPAY">VNPay</option>
-              <option value="MOMO">Ví MoMo</option>
-            </select>
+            <label htmlFor="voucher" className="field-label">
+              Mã giảm giá
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="voucher"
+                name="voucher"
+                autoComplete="off"
+                spellCheck={false}
+                className="input-field uppercase"
+                placeholder="SALE10"
+                value={voucherCode}
+                onChange={(e) => setVoucherCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyVoucher();
+                  }
+                }}
+              />
+              <button type="button" onClick={applyVoucher} className="btn-secondary shrink-0">
+                Áp dụng
+              </button>
+            </div>
           </div>
 
-          <button type="submit" disabled={submitting || items.length === 0} className="btn-primary w-full">
-            {submitting ? 'Đang đặt hàng...' : 'Xác nhận đặt hàng'}
+          {cart && (
+            <div className="space-y-1.5 border-t border-line pt-4 text-sm">
+              {(cart.priceBreakdown || []).map((line, i) => {
+                const row = breakdownRow(line);
+                return (
+                  <p key={i} className="flex items-baseline justify-between gap-3 text-ink-muted">
+                    <span>{row.label}</span>
+                    <span className={`num ${row.discount ? 'text-emerald-700' : ''}`}>{row.value}</span>
+                  </p>
+                );
+              })}
+              <div className="flex items-baseline justify-between pt-3">
+                <span className="font-semibold">Tổng thanh toán</span>
+                <span className="num text-2xl font-extrabold tracking-tight">{formatVnd(cart.finalTotal)}</span>
+              </div>
+            </div>
+          )}
+
+          <button type="submit" form="checkout" disabled={submitting} className="btn-primary w-full">
+            {submitting ? 'Đang đặt hàng…' : 'Đặt hàng'}
           </button>
-        </form>
+          <p className="text-center text-xs text-ink-muted">Bạn có thể hủy đơn cho tới khi đơn được gửi đi.</p>
+        </aside>
       </div>
-    </div>
+    </>
   );
 }

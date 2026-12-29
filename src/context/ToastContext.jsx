@@ -6,33 +6,40 @@ const ToastContext = createContext(null);
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
-  const pushToast = useCallback((message, type = 'success') => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
-  }, []);
+  const removeToast = useCallback((id) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
 
-  const removeToast = (id) => setToasts((prev) => prev.filter((t) => t.id !== id));
+  const pushToast = useCallback(
+    (message, type = 'success') => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => removeToast(id), type === 'error' ? 6000 : 3500);
+    },
+    [removeToast]
+  );
 
   return (
     <ToastContext.Provider value={{ pushToast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+      <div
+        className="fixed inset-x-3 bottom-3 z-[60] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5"
+        aria-live="polite"
+        role="status"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-lg border ${
-              t.type === 'error'
-                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            className={`flex w-full items-start gap-3 rounded-[12px] px-4 py-3 text-sm font-medium text-white sm:w-[360px] ${
+              t.type === 'error' ? 'bg-tag-600' : 'bg-ink'
             }`}
           >
-            {t.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-            <span className="flex-1">{t.message}</span>
-            <button onClick={() => removeToast(t.id)} className="opacity-60 hover:opacity-100">
-              <X className="h-4 w-4" />
+            {t.type === 'error' ? (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+            )}
+            <span className="min-w-0 flex-1 break-words">{t.message}</span>
+            <button onClick={() => removeToast(t.id)} className="-m-1 rounded p-1 opacity-70 hover:opacity-100" aria-label="Đóng thông báo">
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ))}

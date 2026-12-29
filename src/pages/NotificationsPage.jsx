@@ -1,8 +1,9 @@
 import React from 'react';
-import { Bell, Check, RefreshCw } from 'lucide-react';
+import { Bell, Check, RefreshCw, AlertTriangle } from 'lucide-react';
 import { formatDateTime } from '../api/client.js';
 import { useNotifications } from '../context/NotificationContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { EmptyState, Loading, PageHeader } from '../components/ui.jsx';
 
 export default function NotificationsPage() {
   const { items, loading, error, unreadCount, reload, markRead } = useNotifications();
@@ -16,69 +17,80 @@ export default function NotificationsPage() {
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Bell className="h-5 w-5 text-brand-600" />
-          <h1 className="text-xl font-bold text-slate-900">Thông báo của bạn</h1>
-          {unreadCount > 0 && (
-            <span className="rounded-full bg-brand-500 px-2 py-0.5 text-xs font-bold text-white">
-              {unreadCount} chưa đọc
-            </span>
-          )}
-        </div>
-        <button onClick={reload} disabled={loading} className="btn-secondary !py-1.5 text-xs">
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Làm mới
-        </button>
-      </div>
+  const markAllRead = async () => {
+    const unread = items.filter((n) => !n.read);
+    const results = await Promise.allSettled(unread.map((n) => markRead(n.id)));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed) pushToast(`${failed} thông báo chưa đánh dấu được`, 'error');
+  };
 
-      {error && <div className="card border-red-200 bg-red-50 text-sm text-red-700">{error}</div>}
+  return (
+    <div className="max-w-[760px]">
+      <PageHeader title="Thông báo" subtitle={unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : 'Bạn đã đọc hết'}>
+        {unreadCount > 1 && (
+          <button onClick={markAllRead} className="btn-ghost btn-sm">
+            <Check className="h-4 w-4" aria-hidden="true" /> Đọc tất cả
+          </button>
+        )}
+        <button onClick={reload} disabled={loading} className="btn-secondary btn-sm">
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {loading ? 'Đang tải…' : 'Làm mới'}
+        </button>
+      </PageHeader>
+
+      {error && (
+        <p className="mb-4 rounded-[12px] bg-tag-50 px-4 py-3 text-sm font-medium text-tag-600" role="alert">
+          {error}
+        </p>
+      )}
 
       {items.length === 0 ? (
-        <div className="card py-12 text-center text-sm text-slate-500">
-          {loading ? 'Đang tải thông báo...' : 'Chưa có thông báo nào.'}
-        </div>
+        loading ? (
+          <Loading label="Đang tải thông báo…" />
+        ) : (
+          <EmptyState icon={Bell} title="Chưa có thông báo">
+            Khi đơn hàng được xác nhận, gửi đi hay giao tới, bạn sẽ thấy ở đây.
+          </EmptyState>
+        )
       ) : (
-        <div className="space-y-3">
+        <ul className="divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-white">
           {items.map((n) => (
-            <NotificationCard key={n.id} notification={n} onMarkRead={handleMarkRead} />
+            <NotificationRow key={n.id} notification={n} onMarkRead={handleMarkRead} />
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );
 }
 
-function NotificationCard({ notification: n, onMarkRead }) {
+function NotificationRow({ notification: n, onMarkRead }) {
   const failed = n.status === 'FAILED';
   return (
-    <div
-      className={`card flex flex-wrap items-start justify-between gap-3 ${
-        n.read ? 'opacity-75' : 'border-brand-200 bg-brand-50/30'
-      }`}
-    >
-      <div>
-        <div className="flex items-center gap-2">
-          <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">{n.channel}</span>
-          {failed && (
-            <span
-              title={n.failureReason}
-              className="rounded bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700"
-            >
-              GỬI LỖI
-            </span>
-          )}
-          <h3 className="font-semibold text-slate-900">{n.title}</h3>
-        </div>
-        <p className="mt-1 text-sm text-slate-700">{n.content}</p>
-        <p className="mt-1 text-xs text-slate-400">{formatDateTime(n.createdAt)}</p>
+    <li className={`flex gap-3 px-4 py-4 sm:px-5 ${n.read ? '' : 'bg-cobalt-50/60'}`}>
+      <span
+        className={`mt-2 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-cobalt-500'}`}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1">
+        <h3 className={`break-words text-[15px] ${n.read ? 'font-medium text-ink-soft' : 'font-bold text-ink'}`}>
+          {!n.read && <span className="sr-only">Chưa đọc: </span>}
+          {n.title}
+        </h3>
+        <p className="mt-0.5 break-words text-[15px] text-ink-soft">{n.content}</p>
+        {failed && (
+          <p className="mt-1.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-tag-600">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            Gửi không thành công{n.failureReason ? `: ${n.failureReason}` : ''}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-ink-muted">{formatDateTime(n.createdAt)}</p>
       </div>
       {!n.read && (
-        <button onClick={() => onMarkRead(n.id)} className="btn-secondary !py-1 text-xs">
-          <Check className="h-3.5 w-3.5" /> Đã đọc
+        <button onClick={() => onMarkRead(n.id)} className="btn-ghost btn-sm shrink-0 self-start" aria-label={`Đánh dấu đã đọc: ${n.title}`}>
+          <Check className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">Đã đọc</span>
         </button>
       )}
-    </div>
+    </li>
   );
 }
