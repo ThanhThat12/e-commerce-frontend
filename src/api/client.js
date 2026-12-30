@@ -21,6 +21,14 @@ export function formatVnd(amount) {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(num);
 }
 
+/**
+ * Backend returns media URLs relative to the API ("/api/media/files/x.png").
+ * Prefix the API origin so images also load when the app is not served through the Vite proxy.
+ */
+export function mediaUrl(path) {
+  return path?.startsWith('/') ? `${BASE_URL}${path}` : path;
+}
+
 export function formatDateTime(iso) {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('vi-VN');

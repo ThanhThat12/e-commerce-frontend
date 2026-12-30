@@ -2,20 +2,350 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Motion tokens: strong curves, because the built-in CSS easings are too weak. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  a,
+  button,
+  label,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid theme('colors.cobalt.500');
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: theme('colors.cobalt.100');
+  }
+}
+
 @layer components {
+  /* Buttons: 44px touch target, press feedback on every one of them. */
+  .btn {
+    @apply inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-[12px] px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      box-shadow 150ms ease,
+      transform 160ms var(--ease-out);
+  }
+  .btn:active:not(:disabled),
+  .btn-icon:active:not(:disabled),
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply btn bg-cobalt-500 text-white hover:bg-cobalt-600;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 1px 2px rgb(15 27 77 / 0.25),
+      0 4px 12px -4px rgb(34 66 214 / 0.45);
+  }
+  .btn-dark {
+    @apply btn bg-ink text-white hover:bg-ink-soft;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50;
+    @apply btn border border-line bg-white text-ink hover:border-ink/20 hover:bg-ground;
+  }
+  .btn-ghost {
+    @apply btn text-ink-soft hover:bg-ink/5 hover:text-ink;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-rose-700 disabled:opacity-50;
+    @apply btn border border-tag-500/30 bg-white text-tag-600 hover:bg-tag-50;
   }
+  .btn-icon {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-line bg-white text-ink-soft hover:bg-ground hover:text-ink disabled:opacity-45;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      transform 160ms var(--ease-out);
+  }
+  .press {
+    transition: transform 160ms var(--ease-out);
+  }
+
+  .btn-sm {
+    @apply min-h-[36px] rounded-[10px] px-3 text-[13px];
+  }
+
   .input-field {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20;
+    @apply block min-h-[44px] w-full rounded-[12px] border border-line bg-white px-3.5 text-[15px] text-ink placeholder:text-ink-muted/70 focus:border-cobalt-500 focus:outline-none focus:ring-4 focus:ring-cobalt-500/15 disabled:bg-ground disabled:text-ink-muted;
+    transition:
+      border-color 150ms ease,
+      box-shadow 150ms ease;
   }
+  textarea.input-field {
+    @apply py-2.5;
+  }
+  .field-label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink-soft;
+  }
+
   .card {
-    @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm;
+    @apply rounded-[20px] border border-line/80 bg-white p-5;
+    box-shadow: 0 1px 2px rgb(18 21 33 / 0.04);
+  }
+  .panel-title {
+    @apply font-display text-[17px] font-bold tracking-[-0.01em] text-ink;
+  }
+  .page-title {
+    @apply font-display text-[32px] font-extrabold leading-[1.05] tracking-[-0.03em] text-ink sm:text-[40px];
+  }
+  .muted {
+    @apply text-ink-muted;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The hang tag: a white price label with a punched hole. */
+  .price-tag {
+    @apply relative inline-flex items-center rounded-tag bg-white py-1 pl-6 pr-2.5 text-[15px] font-extrabold text-ink;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 1px 0 rgb(18 21 33 / 0.08), 0 0 0 1px rgb(18 21 33 / 0.06);
+  }
+  .price-tag::before {
+    content: '';
+    @apply absolute left-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full border-2 border-ink/25 bg-ground;
+  }
+  .price-tag-sale {
+    @apply bg-tag-500 text-white;
+  }
+  .price-tag-sale::before {
+    @apply border-white/60 bg-tag-600;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-0.5 text-xs font-medium text-ink-soft;
+  }
+
+  .table-wrap {
+    @apply -mx-5 overflow-x-auto px-5;
+  }
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+  .data-table th {
+    @apply whitespace-nowrap border-b border-line pb-2.5 pr-4 text-[13px] font-medium text-ink-muted;
+  }
+  .data-table td {
+    @apply border-b border-line/70 py-3 pr-4 align-middle;
+  }
+  .data-table tbody tr {
+    transition: background-color 150ms ease;
+  }
+  .data-table tbody tr:hover {
+    @apply bg-ground/70;
+  }
+  .data-table tr:last-child td {
+    @apply border-b-0;
+  }
+
+  /* ---------- Motion ---------- */
+
+  /* Route change: content settles in place instead of teleporting. */
+  .page-enter {
+    animation: rise-sm 220ms var(--ease-out) both;
+  }
+  /* Group entrance; the delay comes from --d set on the element itself. */
+  .rise {
+    animation: rise 320ms var(--ease-out) both;
+    animation-delay: var(--d, 0ms);
+  }
+
+  /* Product art zooms a touch on hover, only with a real pointer. */
+  .product-art {
+    transition: transform 400ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .product-card:hover .product-art {
+      transform: scale(1.04);
+    }
+  }
+
+  .heart-pop {
+    animation: pop 320ms var(--ease-out);
+  }
+  .icon-swap {
+    animation: icon-in 200ms var(--ease-out) both;
+  }
+
+  /* Hero hang tag: one swing on the first visit of the session. */
+  .tag-swing {
+    transform-origin: 50% 22px;
+    animation: swing 1600ms var(--ease-in-out) both;
+  }
+
+  .skeleton {
+    @apply bg-ink/[0.06];
+    background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / 0.55) 50%, transparent 100%);
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: shimmer 1.3s linear infinite;
+  }
+
+  /* Modal: scale + fade, centered (not anchored to a trigger). */
+  .modal-backdrop {
+    transition: opacity 250ms var(--ease-out);
+  }
+  .modal-panel {
+    transition:
+      opacity 250ms var(--ease-out),
+      transform 250ms var(--ease-out);
+  }
+  @starting-style {
+    .modal-backdrop {
+      opacity: 0;
+    }
+    .modal-panel {
+      opacity: 0;
+      transform: translateY(12px) scale(0.96);
+    }
+  }
+  .modal-backdrop[data-closing] {
+    opacity: 0;
+    transition-duration: 200ms;
+  }
+  .modal-backdrop[data-closing] .modal-panel {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+    transition-duration: 200ms;
+  }
+
+  /* Toasts: transitions, not keyframes, so a quick second toast retargets cleanly. */
+  .toast {
+    transition:
+      opacity 250ms ease,
+      transform 250ms ease;
+  }
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: translateY(16px) scale(0.98);
+    }
+  }
+  .toast[data-leaving] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    transition-duration: 200ms;
+  }
+
+  /* Nav pill: the active copy is revealed with clip-path, so text and pill change together. */
+  .nav-active-copy {
+    transition: clip-path 260ms var(--ease-in-out);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes rise-sm {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  40% {
+    transform: scale(1.28);
+  }
+}
+@keyframes icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes swing {
+  0% {
+    transform: rotate(-11deg);
+  }
+  30% {
+    transform: rotate(6deg);
+  }
+  55% {
+    transform: rotate(-3deg);
+  }
+  78% {
+    transform: rotate(1.2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* Reduced motion: fewer and gentler, not zero. Keep fades, drop movement. */
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .rise {
+    animation-name: fade;
+  }
+  .tag-swing,
+  .heart-pop {
+    animation: none;
+  }
+  .skeleton {
+    animation: none;
+  }
+  .product-art,
+  .btn,
+  .btn-icon,
+  .press {
+    transition-property: background-color, border-color, color, box-shadow;
+  }
+  .btn:active:not(:disabled),
+  .btn-icon:active:not(:disabled),
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+  .modal-panel,
+  .toast {
+    transition: opacity 200ms ease;
+  }
+  @starting-style {
+    .modal-panel,
+    .toast {
+      transform: none;
+    }
+  }
+  .modal-backdrop[data-closing] .modal-panel,
+  .toast[data-leaving] {
+    transform: none;
+  }
+  .nav-active-copy {
+    transition: clip-path 0ms;
   }
 }
